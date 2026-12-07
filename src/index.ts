@@ -71,32 +71,33 @@ app.post('/webhook', async (req: Request, res: Response) => {
 });
 
 async function processEvent(event: MessagingEvent): Promise<void> {
-  const senderId = event.sender.id;
+  // Reply to the thread (recipient), not the sender: works for both 1:1 and group chats.
+  const threadId = event.recipient.id;
 
   // Handle postbacks (button clicks, get started, etc.)
   if (event.postback) {
-    await handlePostback(senderId, event.postback.payload);
+    await handlePostback(threadId, event.postback.payload);
     return;
   }
 
   // Handle messages
   if (event.message && !event.message.is_echo) {
-    await handleMessage(senderId, event.message);
+    await handleMessage(threadId, event.message);
   }
 }
 
-async function handlePostback(senderId: string, payload: string): Promise<void> {
-  console.log(`Postback from ${senderId}: ${payload}`);
+async function handlePostback(threadId: string, payload: string): Promise<void> {
+  console.log(`Postback from ${threadId}: ${payload}`);
 
   if (payload === 'GET_STARTED' || payload === 'RESTART') {
-    clearHistory(senderId);
-    await messenger.sendText(senderId, 'Hey! I\'m ready to chat. What\'s on your mind?');
+    clearHistory(threadId);
+    await messenger.sendText(threadId, 'Hey! I\'m ready to chat. What\'s on your mind?');
   }
 }
 
-async function handleMessage(senderId: string, message: { text?: string; attachments?: any[] }): Promise<void> {
+async function handleMessage(threadId: string, message: { text?: string; attachments?: any[] }): Promise<void> {
   if (message.attachments?.length) {
-    await messenger.sendText(senderId, 'I can only handle text messages right now. 😊');
+    await messenger.sendText(threadId, 'I can only handle text messages right now. 😊');
     return;
   }
 
@@ -105,13 +106,13 @@ async function handleMessage(senderId: string, message: { text?: string; attachm
 
   // Handle special commands
   if (text.toLowerCase() === '/clear' || text.toLowerCase() === '/reset') {
-    clearHistory(senderId);
-    await messenger.sendText(senderId, 'Conversation history cleared. Fresh start! 🆕');
+    clearHistory(threadId);
+    await messenger.sendText(threadId, 'Conversation history cleared. Fresh start! 🆕');
     return;
   }
 
   if (text.toLowerCase() === '/help') {
-    await messenger.sendText(senderId, 
+    await messenger.sendText(threadId, 
       'Commands:\n' +
       '• /clear — Clear conversation history\n' +
       '• /help — Show this help\n' +
@@ -120,23 +121,23 @@ async function handleMessage(senderId: string, message: { text?: string; attachm
     return;
   }
 
-  await processChat(senderId, text);
+  await processChat(threadId, text);
 }
 
-async function processChat(senderId: string, userText: string): Promise<void> {
+async function processChat(threadId: string, userText: string): Promise<void> {
   try {
     // Send typing indicator
-    await messenger.sendTypingOn(senderId);
+    await messenger.sendTypingOn(threadId);
 
     // Get conversation history
-    const history = getHistory(senderId, MAX_HISTORY - 1); // -1 for current message
+    const history = getHistory(threadId, MAX_HISTORY - 1); // -1 for current message
     const messages: GroqMessage[] = [
       ...history.map(m => ({ role: m.role, content: m.content })),
       { role: 'user', content: userText },
     ];
 
     // Save user message
-    appendMessage(senderId, 'user', userText);
+    appendMessage(threadId, 'user', userText);
 
     // Stream response from Groq
     let fullResponse = '';
@@ -149,14 +150,14 @@ async function processChat(senderId: string, userText: string): Promise<void> {
 
       // Send partial response periodically to avoid 2000 char limit
       if (chunkCount % CHUNK_FLUSH_SIZE === 0 && fullResponse.length > 50) {
-        await messenger.sendText(senderId, fullResponse);
+        await messenger.sendText(threadId, fullResponse);
         fullResponse = '';
       }
     }
 
     // Send remaining
     if (fullResponse.trim()) {
-      await messenger.sendText(senderId, fullResponse);
+      await messenger.sendText(threadId, fullResponse);
     }
 
     // Save assistant response
@@ -164,14 +165,14 @@ async function processChat(senderId: string, userText: string): Promise<void> {
       // Reconstruct full response from history + new
       const assistantMsg = messages[messages.length - 1]?.content || '';
       // Actually we need the full response - let's track it properly
-      appendMessage(senderId, 'assistant', fullResponse || '[empty response]');
+      appendMessage(threadId, 'assistant', fullResponse || '[empty response]');
     }
 
   } catch (error) {
     console.error('Chat processing error:', error);
-    await messenger.sendText(senderId, 'Sorry, something went wrong. Try again? 🤔');
+    await messenger.sendText(threadId, 'Sorry, something went wrong. Try again? 🤔');
   } finally {
-    await messenger.sendTypingOff(senderId);
+    await messenger.sendTypingOff(threadId);
   }
 }
 
