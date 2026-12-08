@@ -85,6 +85,7 @@ git push origin master
 | `GROQ_MODELS` | optional | Comma-separated fallback chain, e.g. `openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b` |
 | `SYSTEM_PROMPT` | optional | Bot personality |
 | `MAX_HISTORY` | optional | `20` messages to remember |
+| `PAGE_ID` | optional | Your Facebook Page ID — enables replying inside group chats |
 
 `PORT` is injected by Render automatically.
 
@@ -172,7 +173,7 @@ Send typing_off
 - Check rate limits at console.groq.com
 
 **Group chats**
-- The bot replies to the thread (`recipient.id`), so it works in groups once the app has group permissions and the page is added to the group
+- 1:1 replies go to the sender; group replies go to the thread. Set `PAGE_ID` so the bot can tell them apart, and make sure the app has group permissions and the page is added to the group
 
 **Database locked / history resets**
 - Only one process can write to SQLite at a time

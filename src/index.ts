@@ -11,6 +11,7 @@ const PORT = process.env.PORT || 3000;
 const VERIFY_TOKEN = process.env.VERIFY_TOKEN || '';
 const APP_SECRET = process.env.APP_SECRET || '';
 const MAX_HISTORY = parseInt(process.env.MAX_HISTORY || '20', 10);
+const PAGE_ID = process.env.PAGE_ID || '';
 
 if (!VERIFY_TOKEN || !APP_SECRET) {
   console.error('❌ Missing required env vars: VERIFY_TOKEN, APP_SECRET');
@@ -71,9 +72,11 @@ app.post('/webhook', async (req: Request, res: Response) => {
 });
 
 async function processEvent(event: MessagingEvent): Promise<void> {
-  // Reply to the thread (recipient), not the sender: works for both 1:1 and group chats.
-  const threadId = event.recipient.id;
-  console.log(`Event from sender ${event.sender.id} in thread ${threadId}`);
+  // 1:1 chats: recipient.id is the Page itself, so reply to the sender.
+  // Groups: recipient.id is the thread id — reply there (detected via PAGE_ID).
+  const isGroup = PAGE_ID !== '' && event.recipient.id !== PAGE_ID;
+  const threadId = isGroup ? event.recipient.id : event.sender.id;
+  console.log(`Event from ${event.sender.id} → thread ${threadId}${isGroup ? ' (group)' : ''}`);
 
   // Handle postbacks (button clicks, get started, etc.)
   if (event.postback) {
