@@ -1,14 +1,14 @@
 # Messenger Bot with Groq
 
-Facebook Messenger bot powered by Groq's fast LLM inference (Llama 3.3 70B / Mixtral).
+Facebook Messenger bot powered by Groq's fast LLM inference, with automatic model fallback and group-chat support.
 
 ## Features
 
-- 🤖 **Conversational AI** via Groq (streaming responses)
-- 💾 **Persistent memory** with SQLite (per-user conversation history)
-- ⚡ **Fast responses** - Groq's LPU inference ~100+ tokens/sec
-- 🔒 **Secure** - Webhook signature verification
-- 🐳 **Docker-ready** - Deploy to Koyeb, Railway, Render, Fly.io
+- 🤖 **Conversational AI** via Groq (streaming responses) with an automatic model fallback chain
+- 💾 **Persistent memory** with SQLite (per-thread conversation history, works in both 1:1 and group chats)
+- ⚡ **Fast responses** — Groq's LPU inference
+- 🔒 **Secure** — webhook signature verification
+- 🐳 **Docker-ready** — one-click deploy on Render
 - 📝 **Commands**: `/clear`, `/help`
 
 ## Quick Start
@@ -56,57 +56,45 @@ Copy the HTTPS URL (e.g., `https://abc123.trycloudflare.com`) and set as webhook
 6. Subscribe to `messages` and `messaging_postbacks` fields
 7. Enable **Standard Access** for `pages_messaging` permission
 
-## Deploy to Koyeb (Free Tier)
+## Deploy to Render (Free Tier)
 
-### Option 1: GitHub + Koyeb (Recommended)
+The repo includes a `render.yaml` Blueprint, so Render can set everything up automatically.
 
 ```bash
-# 1. Initialize git & push to GitHub
-git init
+# Push to GitHub first
 git add .
-git commit -m "Initial commit"
-git remote add origin https://github.com/YOUR_USERNAME/messenger-bot.git
-git push -u origin main
-
-# 2. Deploy on Koyeb
-# - Go to https://app.koyeb.com
-# - Create App → GitHub → Select repo
-# - Builder: Dockerfile
-# - Add environment variables (see below)
-# - Deploy
+git commit -m "deploy"
+git push origin master
 ```
 
-### Option 2: Koyeb CLI
+1. Go to [render.com](https://render.com) → **New + → Blueprint**
+2. Connect the repo — Render reads `render.yaml`
+3. When prompted, paste the secret env vars (below)
+4. Deploy → you get `https://your-app.onrender.com`
 
-```bash
-# Install CLI
-curl -fsSL https://cli.koyeb.com/install.sh | sh
+> ⚠️ The free instance **sleeps after ~15 min of inactivity** (first message after idle has a cold start) and the disk is **ephemeral**, so SQLite history resets on redeploy/sleep. Add a free [UptimeRobot](https://uptimerobot.com) monitor on `/health` every 10 min to keep it warm.
 
-# Deploy
-koyeb init --docker .
-koyeb app create messenger-bot --docker .
-koyeb service create web --app messenger-bot --docker . --port 3000 --env PORT=3000 --env VERIFY_TOKEN=xxx --env PAGE_ACCESS_TOKEN=xxx --env APP_SECRET=xxx --env GROQ_API_KEY=xxx
-```
+### Environment Variables
 
-### Environment Variables (Required)
+| Variable | Required | Source |
+|----------|----------|--------|
+| `VERIFY_TOKEN` | ✅ | Your random string |
+| `PAGE_ACCESS_TOKEN` | ✅ | Meta App → Messenger → Settings |
+| `APP_SECRET` | ✅ | Meta App → Settings → Basic |
+| `GROQ_API_KEY` | ✅ | [console.groq.com/keys](https://console.groq.com/keys) |
+| `GROQ_MODELS` | optional | Comma-separated fallback chain, e.g. `openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b` |
+| `SYSTEM_PROMPT` | optional | Bot personality |
+| `MAX_HISTORY` | optional | `20` messages to remember |
 
-| Variable | Source |
-|----------|--------|
-| `VERIFY_TOKEN` | Your random string |
-| `PAGE_ACCESS_TOKEN` | Meta App → Messenger → Settings |
-| `APP_SECRET` | Meta App → Settings → Basic |
-| `GROQ_API_KEY` | console.groq.com/keys |
-| `GROQ_MODEL` | `llama-3.3-70b-versatile` (default) |
-| `SYSTEM_PROMPT` | Bot personality |
-| `PORT` | `3000` (Koyeb sets automatically) |
-| `MAX_HISTORY` | `20` (messages to remember) |
+`PORT` is injected by Render automatically.
 
 ### Post-Deploy
 
-1. Get your Koyeb URL: `https://your-app.koyeb.app`
-2. Update Meta Webhook URL: `https://your-app.koyeb.app/webhook`
-3. Verify webhook in Meta Developer Console
-4. Test by messaging your page
+1. Copy your Render URL: `https://your-app.onrender.com`
+2. Meta Console → Webhook URL: `https://your-app.onrender.com/webhook`
+3. Verify token must equal `VERIFY_TOKEN`
+4. Subscribe to `messages` and `messaging_postbacks`
+5. Test by messaging your page and hitting `/health`
 
 ## Project Structure
 
@@ -115,14 +103,16 @@ messengerBot/
 ├── src/
 │   ├── index.ts      # Express server, webhook handlers
 │   ├── messenger.ts  # Messenger Send API client
-│   ├── groq.ts       # Groq Chat Completions (streaming)
+│   ├── groq.ts       # Groq Chat Completions (streaming + model fallback)
 │   ├── db.ts         # SQLite conversation history
 │   └── types.ts      # TypeScript interfaces
-├── data/             # SQLite database (auto-created)
+├── data/             # SQLite database (auto-created, gitignored)
 ├── Dockerfile        # Multi-stage build
+├── render.yaml       # Render Blueprint (one-click deploy)
 ├── package.json
 ├── tsconfig.json
-└── .env.example
+├── .env.example
+└── LICENSE
 ```
 
 ## Commands
@@ -137,19 +127,19 @@ messengerBot/
 ## How It Works
 
 ```
-User Message
+User / Group Message
     ↓
 POST /webhook (Meta)
     ↓
 Verify signature (APP_SECRET)
     ↓
-Extract senderId + text
+Extract threadId (recipient) + text
     ↓
 Send typing_on
     ↓
-Fetch last N messages from SQLite
+Fetch last N messages from SQLite (per thread)
     ↓
-Call Groq (system prompt + history + user message)
+Call Groq (system prompt + history), falling back across models on 429/5xx
     ↓
 Stream response chunks → sendText
     ↓
@@ -162,8 +152,8 @@ Send typing_off
 
 | Platform | Limits |
 |----------|--------|
-| **Koyeb Free** | 1 nano instance (0.1 vCPU, 512MB), no spin-down |
-| **Groq Free** | 14,400 req/day, 30k tokens/min (Llama 3.3 70B) |
+| **Render Free** | 1 web service (512MB, 0.1 vCPU), sleeps after ~15 min idle, ephemeral disk |
+| **Groq Free** | ~1,000 req/day, 30 RPM — `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b` |
 | **Meta** | Unlimited for approved apps; dev mode: 5 test users |
 
 ## Troubleshooting
@@ -178,11 +168,15 @@ Send typing_off
 
 **Groq errors**
 - Verify `GROQ_API_KEY` is valid
+- On 429/5xx the bot auto-tries the next model in `GROQ_MODELS`
 - Check rate limits at console.groq.com
 
-**Database locked**
+**Group chats**
+- The bot replies to the thread (`recipient.id`), so it works in groups once the app has group permissions and the page is added to the group
+
+**Database locked / history resets**
 - Only one process can write to SQLite at a time
-- Koyeb free tier = 1 instance, so this is fine
+- On Render free the disk is ephemeral, so history resets on redeploy/sleep
 
 ## License
 
