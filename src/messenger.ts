@@ -1,7 +1,7 @@
 import axios, { AxiosInstance } from 'axios';
 import { SendMessagePayload, SenderActionPayload, QuickReply } from './types';
 
-const GRAPH_API_VERSION = 'v20.0';
+const GRAPH_API_VERSION = 'v27.0';
 const GRAPH_API_URL = `https://graph.facebook.com/${GRAPH_API_VERSION}`;
 
 class MessengerClient {
@@ -59,7 +59,7 @@ class MessengerClient {
       await this.client.post(endpoint, data, { params: this.getAuthParams() });
     } catch (error) {
       if (axios.isAxiosError(error)) {
-        console.error(`Messenger API error:`, error.response?.data || error.message);
+        console.error(`Messenger API error:`, JSON.stringify(error.response?.data || error.message));
       }
       throw error;
     }

@@ -73,6 +73,7 @@ app.post('/webhook', async (req: Request, res: Response) => {
 async function processEvent(event: MessagingEvent): Promise<void> {
   // Reply to the thread (recipient), not the sender: works for both 1:1 and group chats.
   const threadId = event.recipient.id;
+  console.log(`Event from sender ${event.sender.id} in thread ${threadId}`);
 
   // Handle postbacks (button clicks, get started, etc.)
   if (event.postback) {
