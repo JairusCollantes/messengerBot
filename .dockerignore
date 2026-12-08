@@ -9,5 +9,4 @@ data
 .gitignore
 .dockerignore
 README.md
-tsconfig.json
 *.md
